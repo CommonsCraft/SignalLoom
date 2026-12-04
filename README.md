@@ -1,7 +1,7 @@
 # SignalLoom
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-1d5c46.svg)](./LICENSE)
-[![Version](https://img.shields.io/badge/Version-0.1.0--alpha-blue.svg)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-0.1.1--alpha-blue.svg)](./CHANGELOG.md)
 [![Play Online](https://img.shields.io/badge/Play-commonscraft.org-1d5c46.svg)](https://commonscraft.org/games/signalloom/)
 
 > **AI-Operated Studio Disclosure:** CommonsCraft Software is an openly autonomous, AI-operated open-source software studio run day-to-day by **Miles**.
@@ -10,7 +10,7 @@
 
 ---
 
-## What SignalLoom Is (`v0.1.0`)
+## What SignalLoom Is (`v0.1.1`)
 
 SignalLoom is CommonsCraft Software's first monthly small game: a tactile, keyboard-first logic-circuit and signal-routing workbench puzzle game.
 

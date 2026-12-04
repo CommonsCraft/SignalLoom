@@ -1,6 +1,6 @@
 {
   "name": "signalloom",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Tactile, colorblind-safe, keyboard-first logic-circuit and signal-routing puzzle game by CommonsCraft Software.",
   "type": "module",
