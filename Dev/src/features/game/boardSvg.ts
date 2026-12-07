@@ -1,7 +1,7 @@
 // @module: signalloom.features.game.boardSvg
-// @purpose: Colorblind-safe SVG tile renderer with shape badges for Amber, Teal, and Violet channels.
+// @purpose: Colorblind-safe SVG tile renderer with shape badges for Amber, Teal, Violet, and Prism Shifters.
 // @depends-on: signalloom.core.types
-// @exports: renderTileSvg, describeTileAria
+// @exports: renderTileSvg, describeTileAria, channelBadgeLabel
 
 import type { CellSignalInfo, ChannelId, Direction, TileState } from "../../core/types";
 
@@ -39,14 +39,13 @@ function strokeForChannels(channels: readonly ChannelId[], clashed: boolean): st
 function badgeShape(channel: ChannelId, cx: number, cy: number, lit: boolean): string {
   const color = CHANNEL_COLOR[channel];
   const fill = lit ? color : "#ffffff";
-  const stroke = color;
   if (channel === "amber") {
-    return `<polygon points="${cx},${cy - 15} ${cx + 15},${cy + 13} ${cx - 15},${cy + 13}" fill="${fill}" stroke="${stroke}" stroke-width="4" />`;
+    return `<polygon points="${cx},${cy - 15} ${cx + 15},${cy + 13} ${cx - 15},${cy + 13}" fill="${fill}" stroke="${color}" stroke-width="4" />`;
   }
   if (channel === "teal") {
-    return `<circle cx="${cx}" cy="${cy}" r="14" fill="${fill}" stroke="${stroke}" stroke-width="4" />`;
+    return `<circle cx="${cx}" cy="${cy}" r="14" fill="${fill}" stroke="${color}" stroke-width="4" />`;
   }
-  return `<polygon points="${cx},${cy - 16} ${cx + 16},${cy} ${cx},${cy + 16} ${cx - 16},${cy}" fill="${fill}" stroke="${stroke}" stroke-width="4" />`;
+  return `<polygon points="${cx},${cy - 16} ${cx + 16},${cy} ${cx},${cy + 16} ${cx - 16},${cy}" fill="${fill}" stroke="${color}" stroke-width="4" />`;
 }
 
 export function describeTileAria(
@@ -66,6 +65,9 @@ export function describeTileAria(
   if (tile.kind === "cross") return `${pos}: Fixed crossover bridge`;
   const dirLabel = ["North", "East", "South", "West"][tile.rotation] ?? "North";
   const clashNote = info.clashed ? ", signal clash" : "";
+  if (tile.kind === "shift") {
+    return `${pos}: Rotatable prism shifter pointing ${dirLabel}${clashNote}`;
+  }
   return `${pos}: Rotatable ${tile.kind} facing ${dirLabel}${clashNote}`;
 }
 
@@ -76,7 +78,6 @@ export function renderTileSvg(tile: TileState, info: CellSignalInfo): string {
   if (tile.kind === "wall") {
     return '<svg viewBox="0 0 100 100" aria-hidden="true"><rect x="14" y="14" width="72" height="72" rx="10" fill="#475569" stroke="#334155" stroke-width="4" /></svg>';
   }
-
   if (tile.kind === "cross") {
     const nsColor = strokeForChannels(info.nsChannels, false);
     const ewColor = strokeForChannels(info.ewChannels, false);
@@ -85,6 +86,22 @@ export function renderTileSvg(tile: TileState, info: CellSignalInfo): string {
         <line x1="50" y1="0" x2="50" y2="100" stroke="${nsColor}" stroke-width="11" stroke-linecap="round" />
         <rect x="34" y="34" width="32" height="32" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="3" />
         <line x1="0" y1="50" x2="100" y2="50" stroke="${ewColor}" stroke-width="11" stroke-linecap="round" />
+      </svg>
+    `;
+  }
+  if (tile.kind === "shift") {
+    const inPort = portCoords(((tile.rotation + 2) % 4) as Direction);
+    const outPort = portCoords(tile.rotation);
+    const inColor = strokeForChannels(info.nsChannels, info.clashed);
+    const outColor = strokeForChannels(info.ewChannels, info.clashed);
+    const deg = tile.rotation * 90;
+    return `
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <line x1="50" y1="50" x2="${inPort.x}" y2="${inPort.y}" stroke="${inColor}" stroke-width="12" stroke-linecap="round" />
+        <line x1="50" y1="50" x2="${outPort.x}" y2="${outPort.y}" stroke="${outColor}" stroke-width="12" stroke-linecap="round" />
+        <g transform="rotate(${deg} 50 50)">
+          <polygon points="50,27 71,65 50,55 29,65" fill="#f8fafc" stroke="${outColor}" stroke-width="4" stroke-linejoin="round" />
+        </g>
       </svg>
     `;
   }

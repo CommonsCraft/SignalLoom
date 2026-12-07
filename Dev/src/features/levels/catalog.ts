@@ -4,6 +4,7 @@
 // @exports: BUILTIN_LEVELS, createDailyLevel, getInitialTilesForLevel
 
 import type { ChannelId, Direction, LevelSpec, TileKind, TileState } from "../../core/types";
+import { EXTRA_BLUEPRINTS } from "./catalogExtra";
 
 interface BlueprintDef {
   id: string;
@@ -42,7 +43,8 @@ function parseToken(token: string, scrambleSeed: number): TileState {
     I: "straight",
     L: "corner",
     T: "tee",
-    C: "cross"
+    C: "cross",
+    P: "shift"
   };
   const kind = kindMap[kindChar] ?? "empty";
   const locked = kind === "cross";
@@ -266,7 +268,9 @@ const BLUEPRINTS: readonly BlueprintDef[] = [
   }
 ];
 
-export const BUILTIN_LEVELS: readonly LevelSpec[] = BLUEPRINTS.map(compileBlueprint);
+export const BUILTIN_LEVELS: readonly LevelSpec[] = [...BLUEPRINTS, ...EXTRA_BLUEPRINTS].map(
+  compileBlueprint
+);
 
 function hashDateSeed(dateKey: string): number {
   let h = 2166136261;

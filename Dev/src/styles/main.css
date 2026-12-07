@@ -261,3 +261,15 @@ dialog {
   display: grid;
   gap: 0.5rem;
 }
+
+.custom-json-box {
+  width: 100%;
+  margin-top: 0.65rem;
+  padding: 0.6rem;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.82rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--tile-bg);
+  color: var(--ink);
+}

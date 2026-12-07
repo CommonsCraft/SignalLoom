@@ -22,6 +22,7 @@ export function defaultProgress(): PlayerProgress {
     completedIds: [],
     bestMovesById: {},
     highContrast: false,
+    soundEnabled: false,
     lastLevelId: "lvl-01"
   };
 }
@@ -49,6 +50,7 @@ export function sanitizeProgress(raw: unknown): PlayerProgress {
     completedIds: Array.from(new Set(completedIds)),
     bestMovesById,
     highContrast: Boolean(obj["highContrast"]),
+    soundEnabled: Boolean(obj["soundEnabled"]),
     lastLevelId:
       typeof obj["lastLevelId"] === "string" && obj["lastLevelId"].trim()
         ? obj["lastLevelId"]

@@ -8,7 +8,7 @@ export type Direction = 0 | 1 | 2 | 3;
 export type ChannelId = "amber" | "teal" | "violet";
 
 export type TileKind =
-  "empty" | "wall" | "source" | "target" | "straight" | "corner" | "tee" | "cross";
+  "empty" | "wall" | "source" | "target" | "straight" | "corner" | "tee" | "cross" | "shift";
 
 export interface TileState {
   kind: TileKind;
@@ -50,5 +50,6 @@ export interface PlayerProgress {
   completedIds: string[];
   bestMovesById: Record<string, number>;
   highContrast: boolean;
+  soundEnabled: boolean;
   lastLevelId: string;
 }

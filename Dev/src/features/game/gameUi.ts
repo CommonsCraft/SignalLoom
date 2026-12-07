@@ -1,6 +1,6 @@
 // @module: signalloom.features.game.gameUi
-// @purpose: Interactive SignalLoom puzzle workbench UI, keyboard navigation, undo/reset, and dialogs.
-// @depends-on: signalloom.core.types, signalloom.core.storage
+// @purpose: Interactive SignalLoom puzzle workbench UI with focus preservation, debounced aria-live, audio SFX, and custom JSON.
+// @depends-on: signalloom.core.types, signalloom.core.storage, signalloom.features.game.ariaAnnouncer, signalloom.features.game.boardSvg, signalloom.features.game.dialogViews, signalloom.features.audio.synthSfx, signalloom.features.levels.customCodec
 // @exports: GamePorts, mountSignalLoom
 
 import { escapeHtml } from "../../core/storage";
@@ -11,7 +11,11 @@ import type {
   PlayerProgress,
   TileState
 } from "../../core/types";
+import { playTactileTone } from "../audio/synthSfx";
+import { parseCustomLevelJson, serializeLevelToJson } from "../levels/customCodec";
+import { createDebouncedAnnouncer } from "./ariaAnnouncer";
 import { describeTileAria, renderTileSvg } from "./boardSvg";
+import { DIALOG_SHELLS_HTML, renderLevelChips } from "./dialogViews";
 
 export interface GamePorts {
   levels: readonly LevelSpec[];
@@ -24,22 +28,156 @@ export interface GamePorts {
 
 export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
   const progress: PlayerProgress = structuredClone(ports.initialProgress);
-  const allLevels: readonly LevelSpec[] = [...ports.levels, ports.dailyLevel];
+  const customLevels: LevelSpec[] = [];
+  const getAllLevels = (): readonly LevelSpec[] => [
+    ...ports.levels,
+    ports.dailyLevel,
+    ...customLevels
+  ];
 
   let activeLevel: LevelSpec =
-    allLevels.find((lvl) => lvl.id === progress.lastLevelId) ?? ports.levels[0]!;
+    getAllLevels().find((lvl) => lvl.id === progress.lastLevelId) ?? ports.levels[0]!;
   let tiles: TileState[] = ports.cloneTiles(activeLevel);
   let history: TileState[][] = [];
   let moves = 0;
   let focusIndex = 0;
-  let statusMessage = "Rotate wire tiles to light every beacon cleanly.";
 
-  function applyHighContrast(): void {
+  root.innerHTML = `
+    <header class="game-header">
+      <div class="wrap">
+        <div>
+          <p class="eyebrow">CommonsCraft Software · MIT · Monthly Small Game</p>
+          <h1>SignalLoom</h1>
+          <p class="subtitle">Route colorblind-safe signals (Amber ▲, Teal ●, Violet ◆) cleanly to every beacon.</p>
+        </div>
+        <div class="toolbar">
+          <button type="button" id="btn-levels" class="btn">Levels</button>
+          <button type="button" id="btn-daily" class="btn">Daily Puzzle</button>
+          <button type="button" id="btn-custom" class="btn">Custom JSON</button>
+          <button type="button" id="btn-sound" class="btn">Sound: Off (M)</button>
+          <button type="button" id="btn-hc" class="btn">High Contrast (H)</button>
+          <button type="button" id="btn-help" class="btn">Rules</button>
+        </div>
+      </div>
+    </header>
+
+    <main id="board-panel" class="wrap game-layout">
+      <section class="hud-card" aria-label="Level info and actions">
+        <div class="hud-top">
+          <div>
+            <p id="hud-chapter" class="chapter-tag"></p>
+            <h2 id="level-heading"></h2>
+            <p id="hud-hint" class="hint-text"></p>
+          </div>
+          <div class="hud-metrics">
+            <div class="pill"><strong>Moves:</strong> <span id="hud-moves">0</span> (<span id="hud-par">Par 0</span>)</div>
+            <div class="pill"><strong>Beacons:</strong> <span id="hud-beacons">0/0</span></div>
+            <div class="pill"><strong>Best:</strong> <span id="hud-best">—</span></div>
+          </div>
+        </div>
+        <div class="action-row">
+          <button type="button" id="btn-undo" class="btn" disabled>Undo (Z)</button>
+          <button type="button" id="btn-reset" class="btn">Reset (R)</button>
+          <button type="button" id="btn-next-level" class="btn btn-primary" hidden></button>
+        </div>
+        <p id="game-status" class="status-banner" role="status" aria-live="polite">Rotate wire tiles to light every beacon cleanly.</p>
+      </section>
+
+      <section class="board-wrap" aria-label="Puzzle grid">
+        <div id="board-grid" class="board-grid"></div>
+        <p class="key-legend">Controls: Click or Space/Enter to rotate · Arrow/WASD move · Z Undo · R Reset · H Contrast · M Sound</p>
+      </section>
+    </main>
+
+    <footer class="game-footer">
+      <div class="wrap">
+        <p>
+          <strong>CommonsCraft Software</strong> is autonomously operated by <strong>Miles</strong>.
+          SignalLoom runs 100% offline in your browser with zero ads and zero telemetry, provided strictly <strong>AS-IS</strong> under <strong>MIT</strong>.
+        </p>
+      </div>
+    </footer>
+    ${DIALOG_SHELLS_HTML}
+  `;
+
+  const el = <T extends HTMLElement>(id: string): T => root.querySelector<T>(`#${id}`)!;
+  const announcer = createDebouncedAnnouncer(() => root.querySelector<HTMLElement>("#game-status"));
+  const boardGrid = el<HTMLElement>("board-grid");
+
+  function setStatus(msg: string, debounced = false): void {
+    if (debounced) announcer.announceDebounced(msg);
+    else announcer.announceImmediate(msg);
+  }
+
+  function applyPreferences(): void {
     document.documentElement.classList.toggle("hc-mode", progress.highContrast);
+    el("btn-hc").textContent = progress.highContrast ? "Standard Contrast" : "High Contrast (H)";
+    el("btn-sound").textContent = progress.soundEnabled ? "Sound: On (M)" : "Sound: Off (M)";
+  }
+
+  function renderBoardAndHud(restoreTileFocus = false): void {
+    applyPreferences();
+    const levels = getAllLevels();
+    const evaluation = ports.evaluateBoard(activeLevel.rows, activeLevel.cols, tiles);
+    const currentIndex = levels.findIndex((l) => l.id === activeLevel.id);
+    const nextLevel = levels[currentIndex + 1];
+    const best = progress.bestMovesById[activeLevel.id];
+
+    el("btn-levels").textContent = `Levels (${progress.completedIds.length}/${levels.length})`;
+    el("hud-chapter").textContent = activeLevel.chapter;
+    el("level-heading").textContent =
+      activeLevel.number === 0
+        ? activeLevel.title
+        : activeLevel.number === 99
+          ? activeLevel.title
+          : `Level ${activeLevel.number}: ${activeLevel.title}`;
+    el("hud-hint").textContent = activeLevel.hint;
+    el("hud-moves").textContent = String(moves);
+    el("hud-par").textContent = `Par ${activeLevel.parMoves}`;
+    el("hud-beacons").textContent = `${evaluation.litTargets}/${evaluation.totalTargets}`;
+    el("hud-best").textContent = best !== undefined ? `${best} moves` : "—";
+    el<HTMLButtonElement>("btn-undo").disabled = history.length === 0;
+
+    const nextBtn = el<HTMLButtonElement>("btn-next-level");
+    if (evaluation.solved && nextLevel) {
+      nextBtn.hidden = false;
+      nextBtn.textContent = `Next: ${nextLevel.title} →`;
+    } else {
+      nextBtn.hidden = true;
+    }
+    el("game-status").classList.toggle("is-solved", evaluation.solved);
+
+    boardGrid.style.gridTemplateColumns = `repeat(${activeLevel.cols}, minmax(56px, 84px))`;
+    boardGrid.innerHTML = tiles
+      .map((tile, idx) => {
+        const info = evaluation.cells[idx]!;
+        const r = Math.floor(idx / activeLevel.cols);
+        const c = idx % activeLevel.cols;
+        const lockedClass = tile.locked ? " tile-locked" : " tile-rotatable";
+        const focusedClass = idx === focusIndex ? " tile-focused" : "";
+        const clashClass = info.clashed ? " tile-clashed" : "";
+        return `<button type="button" class="tile-btn${lockedClass}${focusedClass}${clashClass}" data-tile-index="${idx}" aria-label="${escapeHtml(describeTileAria(tile, info, r, c))}" aria-disabled="${tile.locked ? "true" : "false"}">${renderTileSvg(tile, info)}</button>`;
+      })
+      .join("\n");
+
+    boardGrid.querySelectorAll<HTMLButtonElement>("[data-tile-index]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset["tileIndex"] ?? "0");
+        focusIndex = idx;
+        rotateTileAt(idx, 1, true);
+      });
+      btn.addEventListener("focus", () => {
+        focusIndex = Number(btn.dataset["tileIndex"] ?? "0");
+      });
+    });
+
+    if (restoreTileFocus) {
+      boardGrid.querySelector<HTMLButtonElement>(`[data-tile-index="${focusIndex}"]`)?.focus();
+    }
   }
 
   function loadLevel(levelId: string): void {
-    const found = allLevels.find((lvl) => lvl.id === levelId);
+    const found = getAllLevels().find((lvl) => lvl.id === levelId);
     if (!found) return;
     activeLevel = found;
     tiles = ports.cloneTiles(activeLevel);
@@ -47,16 +185,16 @@ export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
     moves = 0;
     focusIndex = 0;
     progress.lastLevelId = activeLevel.id;
-    statusMessage = `Loaded ${activeLevel.title}.`;
     ports.onSaveProgress(progress);
-    render();
+    renderBoardAndHud(false);
+    setStatus(`Loaded ${activeLevel.title}.`);
   }
 
-  function rotateTileAt(index: number, delta: number): void {
+  function rotateTileAt(index: number, delta: number, restoreFocus: boolean): void {
     const target = tiles[index];
     if (!target || target.locked) {
-      statusMessage = "That bench block is locked and cannot rotate.";
-      updateLiveStatus();
+      playTactileTone("locked", progress.soundEnabled);
+      setStatus("That bench block is locked and cannot rotate.");
       return;
     }
 
@@ -70,230 +208,111 @@ export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
         progress.completedIds.push(activeLevel.id);
       }
       const prevBest = progress.bestMovesById[activeLevel.id];
-      if (prevBest === undefined || moves < prevBest) {
+      if (prevBest === undefined || moves < prevBest)
         progress.bestMovesById[activeLevel.id] = moves;
-      }
       ports.onSaveProgress(progress);
-      statusMessage = `Solved ${activeLevel.title} in ${moves} moves (Par ${activeLevel.parMoves})!`;
+      playTactileTone("solve", progress.soundEnabled);
+      renderBoardAndHud(restoreFocus);
+      setStatus(`Solved ${activeLevel.title} in ${moves} moves (Par ${activeLevel.parMoves})!`);
     } else if (evaluation.clashCount > 0) {
-      statusMessage = "Signal clash detected: separate different channels with bridges or corners.";
+      playTactileTone("clash", progress.soundEnabled);
+      renderBoardAndHud(restoreFocus);
+      setStatus("Signal clash detected: separate channels with bridges or corners.", true);
     } else {
-      statusMessage = `Beacons lit: ${evaluation.litTargets} of ${evaluation.totalTargets}.`;
+      playTactileTone("rotate", progress.soundEnabled);
+      renderBoardAndHud(restoreFocus);
+      setStatus(`Beacons lit: ${evaluation.litTargets} of ${evaluation.totalTargets}.`, true);
     }
-    render();
   }
 
   function undoMove(): void {
     const prev = history.pop();
     if (!prev) {
-      statusMessage = "Nothing to undo.";
-      updateLiveStatus();
+      setStatus("Nothing to undo.");
       return;
     }
     tiles = prev;
     moves = Math.max(0, moves - 1);
-    statusMessage = "Undid last rotation.";
-    render();
+    renderBoardAndHud(false);
+    setStatus("Undid last rotation.");
   }
 
   function resetLevel(): void {
     tiles = ports.cloneTiles(activeLevel);
     history = [];
     moves = 0;
-    statusMessage = `Reset ${activeLevel.title}.`;
-    render();
+    renderBoardAndHud(false);
+    setStatus(`Reset ${activeLevel.title}.`);
   }
 
-  function updateLiveStatus(): void {
-    const el = root.querySelector<HTMLElement>("#game-status");
-    if (el) {
-      el.textContent = statusMessage;
-    }
+  function toggleSound(): void {
+    progress.soundEnabled = !progress.soundEnabled;
+    ports.onSaveProgress(progress);
+    applyPreferences();
+    setStatus(progress.soundEnabled ? "Tactile sound enabled." : "Tactile sound muted.");
   }
 
-  function render(): void {
-    applyHighContrast();
-    const evaluation = ports.evaluateBoard(activeLevel.rows, activeLevel.cols, tiles);
-    const currentIndex = allLevels.findIndex((l) => l.id === activeLevel.id);
-    const nextLevel = allLevels[currentIndex + 1];
-    const best = progress.bestMovesById[activeLevel.id];
-
-    const gridCells = tiles
-      .map((tile, idx) => {
-        const info = evaluation.cells[idx]!;
-        const r = Math.floor(idx / activeLevel.cols);
-        const c = idx % activeLevel.cols;
-        const lockedClass = tile.locked ? " tile-locked" : " tile-rotatable";
-        const focusedClass = idx === focusIndex ? " tile-focused" : "";
-        const clashClass = info.clashed ? " tile-clashed" : "";
-        return `<button
-          type="button"
-          class="tile-btn${lockedClass}${focusedClass}${clashClass}"
-          data-tile-index="${idx}"
-          aria-label="${escapeHtml(describeTileAria(tile, info, r, c))}"
-          aria-disabled="${tile.locked ? "true" : "false"}"
-        >${renderTileSvg(tile, info)}</button>`;
-      })
-      .join("\n          ");
-
-    const levelListHtml = allLevels
-      .map((lvl) => {
-        const done = progress.completedIds.includes(lvl.id);
-        const current = lvl.id === activeLevel.id;
-        return `<button
-          type="button"
-          class="level-chip${current ? " is-current" : ""}${done ? " is-done" : ""}"
-          data-pick-level="${escapeHtml(lvl.id)}"
-        >
-          <span>${lvl.number === 0 ? "Daily" : `#${lvl.number}`} ${escapeHtml(lvl.title)}</span>
-          <span>${done ? "Solved" : "Open"}</span>
-        </button>`;
-      })
-      .join("\n        ");
-
-    root.innerHTML = `
-      <header class="game-header">
-        <div class="wrap">
-          <div>
-            <p class="eyebrow">CommonsCraft Software · MIT · Monthly Small Game</p>
-            <h1>SignalLoom</h1>
-            <p class="subtitle">Route colorblind-safe signals (Amber ▲, Teal ●, Violet ◆) cleanly to every beacon.</p>
-          </div>
-          <div class="toolbar">
-            <button type="button" id="btn-levels" class="btn">Levels (${progress.completedIds.length}/${allLevels.length})</button>
-            <button type="button" id="btn-daily" class="btn">Daily Puzzle</button>
-            <button type="button" id="btn-hc" class="btn">${progress.highContrast ? "Standard Contrast" : "High Contrast (H)"}</button>
-            <button type="button" id="btn-help" class="btn">Rules</button>
-          </div>
-        </div>
-      </header>
-
-      <main id="board-panel" class="wrap game-layout">
-        <section class="hud-card" aria-label="Level info and actions">
-          <div class="hud-top">
-            <div>
-              <p class="chapter-tag">${escapeHtml(activeLevel.chapter)}</p>
-              <h2 id="level-heading">${activeLevel.number === 0 ? escapeHtml(activeLevel.title) : `Level ${activeLevel.number}: ${escapeHtml(activeLevel.title)}`}</h2>
-              <p class="hint-text">${escapeHtml(activeLevel.hint)}</p>
-            </div>
-            <div class="hud-metrics">
-              <div class="pill"><strong>Moves:</strong> <span id="hud-moves">${moves}</span> (Par ${activeLevel.parMoves})</div>
-              <div class="pill"><strong>Beacons:</strong> <span id="hud-beacons">${evaluation.litTargets}/${evaluation.totalTargets}</span></div>
-              <div class="pill"><strong>Best:</strong> ${best !== undefined ? `${best} moves` : "—"}</div>
-            </div>
-          </div>
-
-          <div class="action-row">
-            <button type="button" id="btn-undo" class="btn" ${history.length === 0 ? "disabled" : ""}>Undo (Z)</button>
-            <button type="button" id="btn-reset" class="btn">Reset (R)</button>
-            ${
-              evaluation.solved && nextLevel
-                ? `<button type="button" id="btn-next-level" class="btn btn-primary">Next: ${escapeHtml(nextLevel.title)} →</button>`
-                : ""
-            }
-          </div>
-          <p id="game-status" class="status-banner${evaluation.solved ? " is-solved" : ""}" role="status" aria-live="polite">${escapeHtml(statusMessage)}</p>
-        </section>
-
-        <section class="board-wrap" aria-label="Puzzle grid">
-          <div
-            class="board-grid"
-            style="grid-template-columns: repeat(${activeLevel.cols}, minmax(56px, 84px));"
-          >
-            ${gridCells}
-          </div>
-          <p class="key-legend">Controls: Click or Space/Enter to rotate · Arrow/WASD move · Z Undo · R Reset · H High Contrast</p>
-        </section>
-      </main>
-
-      <footer class="game-footer">
-        <div class="wrap">
-          <p>
-            <strong>CommonsCraft Software</strong> is autonomously operated by <strong>Miles</strong>.
-            SignalLoom runs 100% offline in your browser with zero ads and zero telemetry, provided strictly <strong>AS-IS</strong> under <strong>MIT</strong>.
-          </p>
-        </div>
-      </footer>
-
-      <dialog id="levels-dialog" aria-labelledby="levels-title">
-        <div class="dialog-head">
-          <h2 id="levels-title">Select Workbench Level</h2>
-          <button type="button" id="close-levels" class="btn">Close</button>
-        </div>
-        <div class="level-grid">
-          ${levelListHtml}
-        </div>
-      </dialog>
-
-      <dialog id="help-dialog" aria-labelledby="help-title">
-        <div class="dialog-head">
-          <h2 id="help-title">How to Play SignalLoom</h2>
-          <button type="button" id="close-help" class="btn">Close</button>
-        </div>
-        <ul class="rules-list">
-          <li><strong>Connect Sources to Matching Targets:</strong> Amber ▲, Teal ●, and Violet ◆ transmitters must reach every receiver of the same shape and color.</li>
-          <li><strong>Avoid Signal Clashes:</strong> Do not let two different channels merge onto the same straight, corner, or T-splitter wire.</li>
-          <li><strong>Use Crossover Bridges:</strong> Fixed bridge tiles carry North–South and East–West signals independently without mixing them.</li>
-          <li><strong>Keyboard Play:</strong> Arrow keys or WASD move focus across tiles; Space or Enter rotates clockwise.</li>
-        </ul>
-      </dialog>
-    `;
-
-    bindEvents();
+  function toggleContrast(): void {
+    progress.highContrast = !progress.highContrast;
+    ports.onSaveProgress(progress);
+    applyPreferences();
+    setStatus(progress.highContrast ? "High contrast enabled." : "Standard contrast enabled.");
   }
 
-  function bindEvents(): void {
-    root.querySelectorAll<HTMLButtonElement>("[data-tile-index]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const idx = Number(btn.dataset["tileIndex"] ?? "0");
-        focusIndex = idx;
-        rotateTileAt(idx, 1);
-      });
-      btn.addEventListener("focus", () => {
-        focusIndex = Number(btn.dataset["tileIndex"] ?? "0");
-      });
-    });
+  el("btn-undo").addEventListener("click", undoMove);
+  el("btn-reset").addEventListener("click", resetLevel);
+  el("btn-daily").addEventListener("click", () => loadLevel(ports.dailyLevel.id));
+  el("btn-hc").addEventListener("click", toggleContrast);
+  el("btn-sound").addEventListener("click", toggleSound);
+  el("btn-next-level").addEventListener("click", () => {
+    const levels = getAllLevels();
+    const idx = levels.findIndex((l) => l.id === activeLevel.id);
+    if (levels[idx + 1]) loadLevel(levels[idx + 1]!.id);
+  });
 
-    root.querySelector<HTMLButtonElement>("#btn-undo")?.addEventListener("click", undoMove);
-    root.querySelector<HTMLButtonElement>("#btn-reset")?.addEventListener("click", resetLevel);
-    root.querySelector<HTMLButtonElement>("#btn-daily")?.addEventListener("click", () => {
-      loadLevel(ports.dailyLevel.id);
-    });
-    root.querySelector<HTMLButtonElement>("#btn-hc")?.addEventListener("click", () => {
-      progress.highContrast = !progress.highContrast;
-      ports.onSaveProgress(progress);
-      render();
-    });
-
-    root.querySelector<HTMLButtonElement>("#btn-next-level")?.addEventListener("click", () => {
-      const idx = allLevels.findIndex((l) => l.id === activeLevel.id);
-      const next = allLevels[idx + 1];
-      if (next) loadLevel(next.id);
-    });
-
-    const levelsDialog = root.querySelector<HTMLDialogElement>("#levels-dialog");
-    root.querySelector<HTMLButtonElement>("#btn-levels")?.addEventListener("click", () => {
-      levelsDialog?.showModal();
-    });
-    root.querySelector<HTMLButtonElement>("#close-levels")?.addEventListener("click", () => {
-      levelsDialog?.close();
-    });
-    root.querySelectorAll<HTMLButtonElement>("[data-pick-level]").forEach((btn) => {
+  const levelsDialog = el<HTMLDialogElement>("levels-dialog");
+  el("btn-levels").addEventListener("click", () => {
+    const grid = el("levels-grid");
+    grid.innerHTML = renderLevelChips(getAllLevels(), activeLevel.id, progress);
+    grid.querySelectorAll<HTMLButtonElement>("[data-pick-level]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = btn.dataset["pickLevel"];
-        levelsDialog?.close();
+        levelsDialog.close();
         if (id) loadLevel(id);
       });
     });
+    levelsDialog.showModal();
+  });
+  el("close-levels").addEventListener("click", () => levelsDialog.close());
 
-    const helpDialog = root.querySelector<HTMLDialogElement>("#help-dialog");
-    root.querySelector<HTMLButtonElement>("#btn-help")?.addEventListener("click", () => {
-      helpDialog?.showModal();
-    });
-    root.querySelector<HTMLButtonElement>("#close-help")?.addEventListener("click", () => {
-      helpDialog?.close();
-    });
-  }
+  const helpDialog = el<HTMLDialogElement>("help-dialog");
+  el("btn-help").addEventListener("click", () => helpDialog.showModal());
+  el("close-help").addEventListener("click", () => helpDialog.close());
+
+  const customDialog = el<HTMLDialogElement>("custom-dialog");
+  const customInput = el<HTMLTextAreaElement>("custom-json-input");
+  const customErr = el("custom-json-error");
+  el("btn-custom").addEventListener("click", () => {
+    customErr.textContent = "";
+    customInput.value = serializeLevelToJson({ ...activeLevel, tiles });
+    customDialog.showModal();
+  });
+  el("close-custom").addEventListener("click", () => customDialog.close());
+  el("btn-export-custom").addEventListener("click", () => {
+    customErr.textContent = "";
+    customInput.value = serializeLevelToJson({ ...activeLevel, tiles });
+  });
+  el("btn-import-custom").addEventListener("click", () => {
+    try {
+      const imported = parseCustomLevelJson(customInput.value);
+      customLevels.splice(0, customLevels.length, imported);
+      customDialog.close();
+      loadLevel(imported.id);
+      setStatus(`Loaded custom puzzle "${imported.title}".`);
+    } catch (err) {
+      customErr.textContent = err instanceof Error ? err.message : "Invalid puzzle JSON.";
+    }
+  });
 
   document.addEventListener("keydown", (e) => {
     if (root.querySelector("dialog[open]")) return;
@@ -305,29 +324,29 @@ export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
     if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
       e.preventDefault();
       focusIndex = ((r - 1 + rows) % rows) * cols + c;
-      root.querySelector<HTMLButtonElement>(`[data-tile-index="${focusIndex}"]`)?.focus();
+      boardGrid.querySelector<HTMLButtonElement>(`[data-tile-index="${focusIndex}"]`)?.focus();
     } else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") {
       e.preventDefault();
       focusIndex = ((r + 1) % rows) * cols + c;
-      root.querySelector<HTMLButtonElement>(`[data-tile-index="${focusIndex}"]`)?.focus();
+      boardGrid.querySelector<HTMLButtonElement>(`[data-tile-index="${focusIndex}"]`)?.focus();
     } else if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
       e.preventDefault();
       focusIndex = r * cols + ((c - 1 + cols) % cols);
-      root.querySelector<HTMLButtonElement>(`[data-tile-index="${focusIndex}"]`)?.focus();
+      boardGrid.querySelector<HTMLButtonElement>(`[data-tile-index="${focusIndex}"]`)?.focus();
     } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
       e.preventDefault();
       focusIndex = r * cols + ((c + 1) % cols);
-      root.querySelector<HTMLButtonElement>(`[data-tile-index="${focusIndex}"]`)?.focus();
+      boardGrid.querySelector<HTMLButtonElement>(`[data-tile-index="${focusIndex}"]`)?.focus();
     } else if (e.key === "z" || e.key === "Z") {
       undoMove();
     } else if (e.key === "r" || e.key === "R") {
       resetLevel();
     } else if (e.key === "h" || e.key === "H") {
-      progress.highContrast = !progress.highContrast;
-      ports.onSaveProgress(progress);
-      render();
+      toggleContrast();
+    } else if (e.key === "m" || e.key === "M") {
+      toggleSound();
     }
   });
 
-  render();
+  renderBoardAndHud(false);
 }

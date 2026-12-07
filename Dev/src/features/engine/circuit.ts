@@ -1,7 +1,7 @@
 // @module: signalloom.features.engine.circuit
-// @purpose: Deterministic signal-routing propagation, bridge isolation, clash detection, and win checks.
+// @purpose: Deterministic signal-routing propagation, crossover bridges, directional prism shifters, and clash checks.
 // @depends-on: signalloom.core.types
-// @exports: rotateDir, getTilePortGroups, evaluateBoard
+// @exports: rotateDir, shiftChannel, getTilePortGroups, evaluateBoard
 
 import type {
   BoardEvaluation,
@@ -20,6 +20,12 @@ const DIR_DELTAS: readonly { dr: number; dc: number; opp: Direction }[] = [
 
 export function rotateDir(dir: Direction, steps: number): Direction {
   return ((((dir + steps) % 4) + 4) % 4) as Direction;
+}
+
+export function shiftChannel(channel: ChannelId): ChannelId {
+  if (channel === "amber") return "teal";
+  if (channel === "teal") return "violet";
+  return "amber";
 }
 
 export function getTilePortGroups(tile: TileState): Direction[][] {
@@ -42,6 +48,8 @@ export function getTilePortGroups(tile: TileState): Direction[][] {
         [0, 2],
         [1, 3]
       ];
+    case "shift":
+      return [[rotateDir(r, 2)], [r]];
   }
 }
 
@@ -84,9 +92,7 @@ export function evaluateBoard(
       const delta = DIR_DELTAS[dir]!;
       const nr = r + delta.dr;
       const nc = c + delta.dc;
-      if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) {
-        continue;
-      }
+      if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
 
       const nIdx = nr * cols + nc;
       const neighbor = tiles[nIdx];
@@ -94,13 +100,22 @@ export function evaluateBoard(
 
       const nGroups = getTilePortGroups(neighbor);
       nGroups.forEach((nGroup, nGroupIdx) => {
-        if (!nGroup.includes(delta.opp)) {
-          return;
-        }
+        if (!nGroup.includes(delta.opp)) return;
+        if (neighbor.kind === "shift" && nGroupIdx !== 0) return;
+
         const set = groupChannels[nIdx]?.[nGroupIdx];
         if (set && !set.has(item.channel)) {
           set.add(item.channel);
-          queue.push({ index: nIdx, groupIndex: nGroupIdx, channel: item.channel });
+          if (neighbor.kind === "shift") {
+            const shifted = shiftChannel(item.channel);
+            const outSet = groupChannels[nIdx]?.[1];
+            if (outSet && !outSet.has(shifted)) {
+              outSet.add(shifted);
+              queue.push({ index: nIdx, groupIndex: 1, channel: shifted });
+            }
+          } else {
+            queue.push({ index: nIdx, groupIndex: nGroupIdx, channel: item.channel });
+          }
         }
       });
     }
@@ -109,19 +124,17 @@ export function evaluateBoard(
   let litTargets = 0;
   let totalTargets = 0;
   let clashCount = 0;
-
   const cells: CellSignalInfo[] = new Array<CellSignalInfo>(total);
+
   for (let i = 0; i < total; i++) {
     const tile = tiles[i]!;
     const groups = groupChannels[i] ?? [];
     const clashed = groups.some((set) => set.size > 1);
-    if (clashed) {
-      clashCount += 1;
-    }
+    if (clashed) clashCount += 1;
 
-    const nsChannels =
-      tile.kind === "cross" ? Array.from(groups[0] ?? []) : Array.from(groups[0] ?? []);
-    const ewChannels = tile.kind === "cross" ? Array.from(groups[1] ?? []) : [];
+    const splitChannels = tile.kind === "cross" || tile.kind === "shift";
+    const nsChannels = Array.from(groups[0] ?? []);
+    const ewChannels = splitChannels ? Array.from(groups[1] ?? []) : [];
     const powered = groups.some((set) => set.size > 0);
 
     if (tile.kind === "target") {
@@ -131,13 +144,7 @@ export function evaluateBoard(
         litTargets += 1;
       }
     }
-
-    cells[i] = {
-      nsChannels,
-      ewChannels,
-      clashed,
-      powered
-    };
+    cells[i] = { nsChannels, ewChannels, clashed, powered };
   }
 
   return {

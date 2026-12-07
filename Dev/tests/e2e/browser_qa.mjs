@@ -1,5 +1,5 @@
 // @module: signalloom.tests.e2e.browser_qa
-// @purpose: Live Chrome browser E2E playing Level 1 to solve, toggling high contrast, and testing Daily mode.
+// @purpose: Live Chrome browser E2E verifying keyboard focus preservation, Prism Shifter levels, sound/contrast toggles, and custom JSON.
 // @depends-on: playwright-core, node:http, node:fs, node:path
 // @exports: none
 
@@ -88,32 +88,64 @@ async function main() {
     await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" });
     await page.waitForSelector("#level-heading");
 
-    // Solve Level 1: rotate tile 5 and tile 6 until status shows Solved
-    for (const idx of [5, 6]) {
-      for (let step = 0; step < 4; step++) {
-        const aria = await page.getAttribute(`[data-tile-index="${idx}"]`, "aria-label");
-        if (aria && aria.includes("facing East")) break;
-        await page.click(`[data-tile-index="${idx}"]`);
+    await page.focus('[data-tile-index="5"]');
+    for (let step = 0; step < 4; step++) {
+      const aria = await page.getAttribute('[data-tile-index="5"]', "aria-label");
+      if (aria && aria.includes("facing East")) break;
+      await page.keyboard.press("Space");
+      const activeIdx = await page.evaluate(() => document.activeElement?.getAttribute("data-tile-index"));
+      if (activeIdx !== "5") {
+        throw new Error(`Expected focus preserved on tile 5 after Space, got ${activeIdx}`);
       }
+    }
+    await page.keyboard.press("ArrowRight");
+    for (let step = 0; step < 4; step++) {
+      const aria = await page.getAttribute('[data-tile-index="6"]', "aria-label");
+      if (aria && aria.includes("facing East")) break;
+      await page.keyboard.press("Space");
     }
 
     const status = (await page.textContent("#game-status")) || "";
     if (!status.includes("Solved First Spark")) {
-      throw new Error(`Expected Level 1 solved status, got: ${status}`);
+      throw new Error(`Expected Level 1 solved via keyboard, got: ${status}`);
     }
-
     const solvedShot = path.join(ARTIFACT_DIR, "signalloom_qa.png");
     await page.screenshot({ path: solvedShot, fullPage: false });
 
-    await page.click("#btn-next-level");
-    const nextTitle = (await page.textContent("#level-heading")) || "";
-    if (!nextTitle.includes("Corner Turn")) {
-      throw new Error(`Expected Level 2 Corner Turn, got: ${nextTitle}`);
+    await page.click("#btn-levels");
+    await page.click('[data-pick-level="lvl-21"]');
+    const prismHeading = (await page.textContent("#level-heading")) || "";
+    if (!prismHeading.includes("First Prism")) {
+      throw new Error(`Expected Level 21 First Prism, got: ${prismHeading}`);
     }
+    for (const idx of [5, 6]) {
+      for (let step = 0; step < 4; step++) {
+        const aria = await page.getAttribute(`[data-tile-index="${idx}"]`, "aria-label");
+        if (aria && (aria.includes("pointing East") || aria.includes("facing East"))) break;
+        await page.click(`[data-tile-index="${idx}"]`);
+      }
+    }
+    const prismStatus = (await page.textContent("#game-status")) || "";
+    if (!prismStatus.includes("Solved First Prism")) {
+      throw new Error(`Expected Level 21 solved status, got: ${prismStatus}`);
+    }
+    const shifterShot = path.join(ARTIFACT_DIR, "signalloom_shifter.png");
+    await page.screenshot({ path: shifterShot, fullPage: false });
 
+    await page.click("#btn-sound");
+    if (!((await page.textContent("#btn-sound")) || "").includes("Sound: On")) {
+      throw new Error("Expected sound toggle to switch to Sound: On.");
+    }
     await page.click("#btn-hc");
     const hcShot = path.join(ARTIFACT_DIR, "signalloom_hc.png");
     await page.screenshot({ path: hcShot, fullPage: false });
+
+    await page.click("#btn-custom");
+    await page.click("#btn-import-custom");
+    const customTitle = (await page.textContent("#level-heading")) || "";
+    if (!customTitle.includes("First Prism")) {
+      throw new Error(`Expected custom JSON round-trip title First Prism, got: ${customTitle}`);
+    }
 
     await page.click("#btn-daily");
     const dailyTitle = (await page.textContent("#level-heading")) || "";
@@ -124,7 +156,7 @@ async function main() {
     if (consoleErrors.length > 0 || pageErrors.length > 0) {
       throw new Error(`Browser errors: console=${consoleErrors.join("; ")} page=${pageErrors.join("; ")}`);
     }
-    console.log(JSON.stringify({ ok: true, status, solvedShot, hcShot, dailyTitle }));
+    console.log(JSON.stringify({ ok: true, status, prismStatus, solvedShot, shifterShot, hcShot, dailyTitle }));
   } finally {
     await browser.close();
     server.close();
