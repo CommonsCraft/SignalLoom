@@ -4,6 +4,7 @@
 // @exports: none
 
 import "./styles/main.css";
+import { registerOfflineSw } from "./core/pwaRegister";
 import { loadProgress, saveProgress } from "./core/storage";
 import { evaluateBoard } from "./features/engine/circuit";
 import { mountSignalLoom } from "./features/game/gameUi";
@@ -28,4 +29,5 @@ if (appRoot) {
       saveProgress(storage, progress);
     }
   });
+  registerOfflineSw();
 }

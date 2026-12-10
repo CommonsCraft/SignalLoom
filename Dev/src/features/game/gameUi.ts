@@ -1,6 +1,6 @@
 // @module: signalloom.features.game.gameUi
-// @purpose: Interactive SignalLoom puzzle workbench UI with focus preservation, debounced aria-live, audio SFX, and custom JSON.
-// @depends-on: signalloom.core.types, signalloom.core.storage, signalloom.features.game.ariaAnnouncer, signalloom.features.game.boardSvg, signalloom.features.game.dialogViews, signalloom.features.audio.synthSfx, signalloom.features.levels.customCodec
+// @purpose: Interactive SignalLoom UI with board editor, offline HTML export, gamepad/touch navigation, and par-badge replay.
+// @depends-on: signalloom.core.types, signalloom.core.storage, signalloom.features.game.ariaAnnouncer, signalloom.features.game.boardSvg, signalloom.features.game.dialogViews, signalloom.features.game.editorDialog, signalloom.features.game.gamepadInput, signalloom.features.audio.synthSfx, signalloom.features.levels.customCodec, signalloom.features.levels.standaloneExport
 // @exports: GamePorts, mountSignalLoom
 
 import { escapeHtml } from "../../core/storage";
@@ -13,9 +13,12 @@ import type {
 } from "../../core/types";
 import { playTactileTone } from "../audio/synthSfx";
 import { parseCustomLevelJson, serializeLevelToJson } from "../levels/customCodec";
+import { buildStandalonePuzzleHtml } from "../levels/standaloneExport";
 import { createDebouncedAnnouncer } from "./ariaAnnouncer";
 import { describeTileAria, renderTileSvg } from "./boardSvg";
 import { DIALOG_SHELLS_HTML, renderLevelChips } from "./dialogViews";
+import { wireEditorDialog } from "./editorDialog";
+import { attachGamepadControls } from "./gamepadInput";
 
 export interface GamePorts {
   levels: readonly LevelSpec[];
@@ -24,6 +27,16 @@ export interface GamePorts {
   evaluateBoard: (rows: number, cols: number, tiles: readonly TileState[]) => BoardEvaluation;
   cloneTiles: (level: LevelSpec) => TileState[];
   onSaveProgress: (progress: PlayerProgress) => void;
+}
+
+function downloadHtmlFile(filename: string, content: string): void {
+  const blob = new Blob([content], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
@@ -53,7 +66,9 @@ export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
         <div class="toolbar">
           <button type="button" id="btn-levels" class="btn">Levels</button>
           <button type="button" id="btn-daily" class="btn">Daily Puzzle</button>
+          <button type="button" id="btn-editor" class="btn">Board Editor</button>
           <button type="button" id="btn-custom" class="btn">Custom JSON</button>
+          <button type="button" id="btn-export-html" class="btn">Offline HTML</button>
           <button type="button" id="btn-sound" class="btn">Sound: Off (M)</button>
           <button type="button" id="btn-hc" class="btn">High Contrast (H)</button>
           <button type="button" id="btn-help" class="btn">Rules</button>
@@ -80,12 +95,16 @@ export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
           <button type="button" id="btn-reset" class="btn">Reset (R)</button>
           <button type="button" id="btn-next-level" class="btn btn-primary" hidden></button>
         </div>
+        <div id="solve-summary" class="solve-summary" hidden>
+          <strong id="solve-badge"></strong>
+          <button type="button" id="btn-replay-level" class="btn">Replay for Par</button>
+        </div>
         <p id="game-status" class="status-banner" role="status" aria-live="polite">Rotate wire tiles to light every beacon cleanly.</p>
       </section>
 
       <section class="board-wrap" aria-label="Puzzle grid">
         <div id="board-grid" class="board-grid"></div>
-        <p class="key-legend">Controls: Click or Space/Enter to rotate · Arrow/WASD move · Z Undo · R Reset · H Contrast · M Sound</p>
+        <p class="key-legend">Controls: Click/Tap or Space/Enter rotate · Arrow/WASD or Gamepad D-pad move · Z Undo · R Reset · H Contrast · M Sound</p>
       </section>
     </main>
 
@@ -126,11 +145,9 @@ export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
     el("btn-levels").textContent = `Levels (${progress.completedIds.length}/${levels.length})`;
     el("hud-chapter").textContent = activeLevel.chapter;
     el("level-heading").textContent =
-      activeLevel.number === 0
+      activeLevel.number === 0 || activeLevel.number === 99
         ? activeLevel.title
-        : activeLevel.number === 99
-          ? activeLevel.title
-          : `Level ${activeLevel.number}: ${activeLevel.title}`;
+        : `Level ${activeLevel.number}: ${activeLevel.title}`;
     el("hud-hint").textContent = activeLevel.hint;
     el("hud-moves").textContent = String(moves);
     el("hud-par").textContent = `Par ${activeLevel.parMoves}`;
@@ -139,15 +156,27 @@ export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
     el<HTMLButtonElement>("btn-undo").disabled = history.length === 0;
 
     const nextBtn = el<HTMLButtonElement>("btn-next-level");
-    if (evaluation.solved && nextLevel) {
-      nextBtn.hidden = false;
-      nextBtn.textContent = `Next: ${nextLevel.title} →`;
+    const solveCard = el("solve-summary");
+    if (evaluation.solved) {
+      solveCard.hidden = false;
+      const parDelta = moves - activeLevel.parMoves;
+      el("solve-badge").textContent =
+        parDelta <= 0
+          ? `★ Par Met! Solved in ${moves}/${activeLevel.parMoves} moves.`
+          : `✓ Solved in ${moves} moves (+${parDelta} over Par ${activeLevel.parMoves}).`;
+      if (nextLevel) {
+        nextBtn.hidden = false;
+        nextBtn.textContent = `Next: ${nextLevel.title} →`;
+      } else {
+        nextBtn.hidden = true;
+      }
     } else {
+      solveCard.hidden = true;
       nextBtn.hidden = true;
     }
     el("game-status").classList.toggle("is-solved", evaluation.solved);
 
-    boardGrid.style.gridTemplateColumns = `repeat(${activeLevel.cols}, minmax(56px, 84px))`;
+    boardGrid.style.gridTemplateColumns = `repeat(${activeLevel.cols}, minmax(44px, 78px))`;
     boardGrid.innerHTML = tiles
       .map((tile, idx) => {
         const info = evaluation.cells[idx]!;
@@ -225,12 +254,18 @@ export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
     }
   }
 
+  function moveFocusBy(dr: number, dc: number): void {
+    const cols = activeLevel.cols;
+    const rows = activeLevel.rows;
+    const r = Math.floor(focusIndex / cols);
+    const c = focusIndex % cols;
+    focusIndex = ((r + dr + rows) % rows) * cols + ((c + dc + cols) % cols);
+    boardGrid.querySelector<HTMLButtonElement>(`[data-tile-index="${focusIndex}"]`)?.focus();
+  }
+
   function undoMove(): void {
     const prev = history.pop();
-    if (!prev) {
-      setStatus("Nothing to undo.");
-      return;
-    }
+    if (!prev) return setStatus("Nothing to undo.");
     tiles = prev;
     moves = Math.max(0, moves - 1);
     renderBoardAndHud(false);
@@ -259,11 +294,21 @@ export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
     setStatus(progress.highContrast ? "High contrast enabled." : "Standard contrast enabled.");
   }
 
+  function exportStandaloneLevel(level: LevelSpec): void {
+    const slug = level.title.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-") || "signalloom-puzzle";
+    downloadHtmlFile(`${slug}.html`, buildStandalonePuzzleHtml(level));
+    setStatus(`Exported standalone offline HTML for "${level.title}".`);
+  }
+
   el("btn-undo").addEventListener("click", undoMove);
   el("btn-reset").addEventListener("click", resetLevel);
+  el("btn-replay-level").addEventListener("click", resetLevel);
   el("btn-daily").addEventListener("click", () => loadLevel(ports.dailyLevel.id));
   el("btn-hc").addEventListener("click", toggleContrast);
   el("btn-sound").addEventListener("click", toggleSound);
+  el("btn-export-html").addEventListener("click", () =>
+    exportStandaloneLevel({ ...activeLevel, tiles: ports.cloneTiles(activeLevel) })
+  );
   el("btn-next-level").addEventListener("click", () => {
     const levels = getAllLevels();
     const idx = levels.findIndex((l) => l.id === activeLevel.id);
@@ -314,29 +359,31 @@ export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
     }
   });
 
+  const editor = wireEditorDialog({
+    root,
+    onPlayLevel: (compiled) => {
+      customLevels.splice(0, customLevels.length, compiled);
+      loadLevel(compiled.id);
+      setStatus(`Loaded Board Editor puzzle "${compiled.title}".`);
+    },
+    onExportStandalone: (compiled) => exportStandaloneLevel(compiled)
+  });
+  el("btn-editor").addEventListener("click", () => editor.open());
+
   document.addEventListener("keydown", (e) => {
     if (root.querySelector("dialog[open]")) return;
-    const cols = activeLevel.cols;
-    const rows = activeLevel.rows;
-    const r = Math.floor(focusIndex / cols);
-    const c = focusIndex % cols;
-
     if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
       e.preventDefault();
-      focusIndex = ((r - 1 + rows) % rows) * cols + c;
-      boardGrid.querySelector<HTMLButtonElement>(`[data-tile-index="${focusIndex}"]`)?.focus();
+      moveFocusBy(-1, 0);
     } else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") {
       e.preventDefault();
-      focusIndex = ((r + 1) % rows) * cols + c;
-      boardGrid.querySelector<HTMLButtonElement>(`[data-tile-index="${focusIndex}"]`)?.focus();
+      moveFocusBy(1, 0);
     } else if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
       e.preventDefault();
-      focusIndex = r * cols + ((c - 1 + cols) % cols);
-      boardGrid.querySelector<HTMLButtonElement>(`[data-tile-index="${focusIndex}"]`)?.focus();
+      moveFocusBy(0, -1);
     } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
       e.preventDefault();
-      focusIndex = r * cols + ((c + 1) % cols);
-      boardGrid.querySelector<HTMLButtonElement>(`[data-tile-index="${focusIndex}"]`)?.focus();
+      moveFocusBy(0, 1);
     } else if (e.key === "z" || e.key === "Z") {
       undoMove();
     } else if (e.key === "r" || e.key === "R") {
@@ -346,6 +393,15 @@ export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
     } else if (e.key === "m" || e.key === "M") {
       toggleSound();
     }
+  });
+
+  attachGamepadControls({
+    onMove: moveFocusBy,
+    onRotate: () => rotateTileAt(focusIndex, 1, true),
+    onUndo: undoMove,
+    onReset: resetLevel,
+    onContrast: toggleContrast,
+    isModalOpen: () => Boolean(root.querySelector("dialog[open]"))
   });
 
   renderBoardAndHud(false);

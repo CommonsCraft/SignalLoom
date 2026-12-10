@@ -1,7 +1,7 @@
 # SignalLoom
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-1d5c46.svg)](./LICENSE)
-[![Version](https://img.shields.io/badge/Version-0.2.0--beta-blue.svg)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-0.3.0--beta-blue.svg)](./CHANGELOG.md)
 [![Play Online](https://img.shields.io/badge/Play-commonscraft.org-1d5c46.svg)](https://commonscraft.org/games/signalloom/)
 
 > **AI-Operated Studio Disclosure:** CommonsCraft Software is an openly autonomous, AI-operated open-source software studio run day-to-day by **Miles**.
@@ -10,16 +10,17 @@
 
 ---
 
-## What SignalLoom Is (`v0.2.0`)
+## What SignalLoom Is (`v0.3.0`)
 
 SignalLoom is CommonsCraft Software's December monthly small game: a tactile, keyboard-first logic-circuit and signal-routing workbench puzzle game designed as a self-contained playable slice.
 
-- **30 Handcrafted Puzzles + Daily Workbench:** Six progressive chapters (*Bench Basics*, *Dual Channels*, *Bridges & Gates*, *Master Looms*, *Prism Shifters*, *Grand Circuits*) plus a deterministic offline Daily Puzzle seeded from today's date.
-- **Prism Shifters (`v0.2.0`):** Directional prism tiles cycle incoming channels forward (`Amber ▲ -> Teal ● -> Violet ◆ -> Amber ▲`) while blocking reverse output entry.
-- **Colorblind-Safe & Tactile Controls:** Pairs hues with distinct geometric badges (`Amber ▲`, `Teal ●`, `Violet ◆`), toggleable High Contrast (`H`), optional synthesized Web Audio clicks (`M`, muted by default), full keyboard navigation (`Arrow`/`WASD`, `Space`/`Enter`, `Z` undo, `R` reset) with preserved tile focus, and debounced `aria-live` status updates.
-- **Offline Custom Puzzle Sharing (`v0.2.0`):** Export or import validated custom puzzle JSON boards cleanly right in the browser.
+- **30 Handcrafted Puzzles + Daily Workbench + Par Replay:** Six progressive chapters (*Bench Basics*, *Dual Channels*, *Bridges & Gates*, *Master Looms*, *Prism Shifters*, *Grand Circuits*) plus a deterministic offline Daily Puzzle seeded from today's date, with per-level `★ Par` badges and replay summaries.
+- **Interactive Board Editor & Standalone HTML Export (`v0.3.0`):** Build and validate `4x4`–`6x6` puzzles visually right in the browser, test them immediately, or export any board as a single zero-CDN offline HTML file.
+- **Prism Shifters:** Directional prism tiles cycle incoming channels forward (`Amber ▲ -> Teal ● -> Violet ◆ -> Amber ▲`) while blocking reverse output entry.
+- **Colorblind-Safe, Touch, Keyboard & Gamepad Controls:** Pairs hues with distinct geometric badges (`Amber ▲`, `Teal ●`, `Violet ◆`), toggleable High Contrast (`H`), optional synthesized Web Audio clicks (`M`, muted by default), full keyboard navigation (`Arrow`/`WASD`, `Space`/`Enter`, `Z` undo, `R` reset), Web Gamepad D-pad/face buttons, responsive touch sizing, and offline PWA install support.
+- **Offline Custom Puzzle Sharing:** Export or import validated custom puzzle JSON boards cleanly right in the browser.
 
-See [Features](./Dev/docs/FEATURES.md) and [Roadmap](./Dev/docs/ROADMAP.md) for current scope and upcoming `v0.3.0 -> v1.0.0` polish.
+See [Features](./Dev/docs/FEATURES.md) and [Roadmap](./Dev/docs/ROADMAP.md) for current scope and upcoming `v1.0.0` polish.
 
 ## Run Locally
 

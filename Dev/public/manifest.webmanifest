@@ -1,0 +1,18 @@
+{
+  "name": "SignalLoom — CommonsCraft Software",
+  "short_name": "SignalLoom",
+  "description": "Tactile, colorblind-safe, keyboard and gamepad accessible logic-circuit puzzle workbench with board editor.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#1d5c46",
+  "background_color": "#f3f6f4",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -175,13 +175,14 @@ h2 {
 }
 
 .tile-btn {
-  width: 78px;
-  height: 78px;
+  width: clamp(44px, min(14vw, 11vh), 78px);
+  height: clamp(44px, min(14vw, 11vh), 78px);
   padding: 4px;
   border: 2px solid var(--border);
   border-radius: 8px;
   background: var(--tile-bg);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .tile-btn svg {
@@ -272,4 +273,87 @@ dialog {
   border-radius: 6px;
   background: var(--tile-bg);
   color: var(--ink);
+}
+
+.solve-summary {
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: rgba(29, 92, 70, 0.1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.solve-summary[hidden] {
+  display: none;
+}
+
+.editor-meta,
+.palette-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  align-items: center;
+}
+
+.field-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.field-inline input,
+.field-inline select {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--tile-bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+.is-brush {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.editor-grid {
+  display: grid;
+  gap: 6px;
+  justify-content: center;
+  margin: 0.75rem 0;
+}
+
+.editor-tile {
+  aspect-ratio: 1;
+  padding: 4px;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  background: var(--tile-bg);
+  cursor: pointer;
+}
+
+.editor-tile svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@media (max-width: 680px), (max-height: 620px) {
+  .game-layout {
+    padding: 0.9rem 0 1.4rem;
+    gap: 0.85rem;
+  }
+  .hud-card,
+  .board-wrap {
+    padding: 0.9rem;
+  }
 }

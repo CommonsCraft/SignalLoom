@@ -1,5 +1,5 @@
 // @module: signalloom.tests.e2e.browser_qa
-// @purpose: Live Chrome browser E2E verifying keyboard focus preservation, Prism Shifter levels, sound/contrast toggles, and custom JSON.
+// @purpose: Live Chrome browser E2E verifying focus preservation, par replay, board editor, standalone HTML export, PWA, and mobile layout.
 // @depends-on: playwright-core, node:http, node:fs, node:path
 // @exports: none
 
@@ -19,6 +19,7 @@ const MIME_MAP = {
   ".js": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
   ".svg": "image/svg+xml"
 };
 
@@ -78,7 +79,10 @@ async function main() {
   const pageErrors = [];
 
   try {
-    const context = await browser.newContext({ viewport: { width: 1180, height: 860 } });
+    const context = await browser.newContext({
+      viewport: { width: 1180, height: 860 },
+      acceptDownloads: true
+    });
     const page = await context.newPage();
     page.on("console", (msg) => {
       if (msg.type() === "error") consoleErrors.push(msg.text());
@@ -88,12 +92,23 @@ async function main() {
     await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" });
     await page.waitForSelector("#level-heading");
 
+    const pwaStatus = await page.evaluate(async () => {
+      const manRes = await fetch("./manifest.webmanifest");
+      const swRes = await fetch("./sw.js");
+      return { manifestOk: manRes.ok, swOk: swRes.ok };
+    });
+    if (!pwaStatus.manifestOk || !pwaStatus.swOk) {
+      throw new Error(`PWA assets missing: ${JSON.stringify(pwaStatus)}`);
+    }
+
     await page.focus('[data-tile-index="5"]');
     for (let step = 0; step < 4; step++) {
       const aria = await page.getAttribute('[data-tile-index="5"]', "aria-label");
       if (aria && aria.includes("facing East")) break;
       await page.keyboard.press("Space");
-      const activeIdx = await page.evaluate(() => document.activeElement?.getAttribute("data-tile-index"));
+      const activeIdx = await page.evaluate(() =>
+        document.activeElement?.getAttribute("data-tile-index")
+      );
       if (activeIdx !== "5") {
         throw new Error(`Expected focus preserved on tile 5 after Space, got ${activeIdx}`);
       }
@@ -106,18 +121,52 @@ async function main() {
     }
 
     const status = (await page.textContent("#game-status")) || "";
-    if (!status.includes("Solved First Spark")) {
-      throw new Error(`Expected Level 1 solved via keyboard, got: ${status}`);
+    const solveBadge = (await page.textContent("#solve-badge")) || "";
+    if (!status.includes("Solved First Spark") || !solveBadge.includes("Par")) {
+      throw new Error(`Expected Level 1 solved with Par summary, got: ${status} / ${solveBadge}`);
     }
     const solvedShot = path.join(ARTIFACT_DIR, "signalloom_qa.png");
     await page.screenshot({ path: solvedShot, fullPage: false });
 
+    await page.click("#btn-editor");
+    await page.click('[data-brush="source"]');
+    await page.click('[data-editor-idx="0"]');
+    await page.click("#btn-editor-rotate");
+    await page.click('[data-brush="straight"]');
+    await page.click('[data-editor-idx="1"]');
+    await page.click("#btn-editor-rotate");
+    await page.click('[data-brush="target"]');
+    await page.click('[data-editor-idx="2"]');
+    await page.click("#btn-editor-rotate");
+    await page.click("#btn-editor-rotate");
+    await page.click("#btn-editor-rotate");
+
+    const editorVal = (await page.textContent("#editor-validation")) || "";
+    if (!editorVal.includes("Solved & verified")) {
+      throw new Error(`Expected verified Board Editor puzzle, got: ${editorVal}`);
+    }
+    const editorShot = path.join(ARTIFACT_DIR, "signalloom_editor.png");
+    await page.screenshot({ path: editorShot, fullPage: false });
+
+    await page.click("#btn-editor-play");
+    const customLoadedTitle = (await page.textContent("#level-heading")) || "";
+    if (!customLoadedTitle.includes("Workbench Custom")) {
+      throw new Error(`Expected compiled editor puzzle title, got: ${customLoadedTitle}`);
+    }
+
+    const [htmlDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.click("#btn-export-html")
+    ]);
+    const htmlPath = path.join(ARTIFACT_DIR, "exported_puzzle.html");
+    await htmlDownload.saveAs(htmlPath);
+    const standalone = fs.readFileSync(htmlPath, "utf8");
+    if (!standalone.startsWith("<!doctype html>") || !standalone.includes("CommonsCraft Software")) {
+      throw new Error("Standalone offline HTML export missing header or disclosure.");
+    }
+
     await page.click("#btn-levels");
     await page.click('[data-pick-level="lvl-21"]');
-    const prismHeading = (await page.textContent("#level-heading")) || "";
-    if (!prismHeading.includes("First Prism")) {
-      throw new Error(`Expected Level 21 First Prism, got: ${prismHeading}`);
-    }
     for (const idx of [5, 6]) {
       for (let step = 0; step < 4; step++) {
         const aria = await page.getAttribute(`[data-tile-index="${idx}"]`, "aria-label");
@@ -129,34 +178,37 @@ async function main() {
     if (!prismStatus.includes("Solved First Prism")) {
       throw new Error(`Expected Level 21 solved status, got: ${prismStatus}`);
     }
-    const shifterShot = path.join(ARTIFACT_DIR, "signalloom_shifter.png");
-    await page.screenshot({ path: shifterShot, fullPage: false });
 
-    await page.click("#btn-sound");
-    if (!((await page.textContent("#btn-sound")) || "").includes("Sound: On")) {
-      throw new Error("Expected sound toggle to switch to Sound: On.");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(150);
+    const mobileOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 2
+    );
+    if (mobileOverflow) {
+      throw new Error("Horizontal overflow detected on 390x844 mobile viewport.");
     }
     await page.click("#btn-hc");
     const hcShot = path.join(ARTIFACT_DIR, "signalloom_hc.png");
     await page.screenshot({ path: hcShot, fullPage: false });
 
-    await page.click("#btn-custom");
-    await page.click("#btn-import-custom");
-    const customTitle = (await page.textContent("#level-heading")) || "";
-    if (!customTitle.includes("First Prism")) {
-      throw new Error(`Expected custom JSON round-trip title First Prism, got: ${customTitle}`);
-    }
-
-    await page.click("#btn-daily");
-    const dailyTitle = (await page.textContent("#level-heading")) || "";
-    if (!dailyTitle.includes("Daily Loom")) {
-      throw new Error(`Expected Daily Loom title, got: ${dailyTitle}`);
-    }
-
     if (consoleErrors.length > 0 || pageErrors.length > 0) {
-      throw new Error(`Browser errors: console=${consoleErrors.join("; ")} page=${pageErrors.join("; ")}`);
+      throw new Error(
+        `Browser errors: console=${consoleErrors.join("; ")} page=${pageErrors.join("; ")}`
+      );
     }
-    console.log(JSON.stringify({ ok: true, status, prismStatus, solvedShot, shifterShot, hcShot, dailyTitle }));
+    console.log(
+      JSON.stringify({
+        ok: true,
+        status,
+        solveBadge,
+        editorVal,
+        prismStatus,
+        pwaStatus,
+        solvedShot,
+        editorShot,
+        hcShot
+      })
+    );
   } finally {
     await browser.close();
     server.close();

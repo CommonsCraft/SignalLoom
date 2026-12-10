@@ -4,6 +4,13 @@ All notable changes to SignalLoom are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
+### Added
+- Interactive **Board Editor** modal (`4x4`–`6x6`, tile palette, channel picker, live solver validator, deterministic scrambler) in `boardEditor.ts` and `editorDialog.ts`.
+- **Single-File Offline HTML Export** (`standaloneExport.ts`) emitting zero-CDN playable HTML snapshots with full AI/AS-IS footer.
+- Event-gated **Web Gamepad** navigation (`gamepadInput.ts`), responsive multi-aspect/touch tile sizing, **Par-Badge Replay Summary**, and offline PWA manifest/service worker.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added
