@@ -161,8 +161,25 @@ async function main() {
     const htmlPath = path.join(ARTIFACT_DIR, "exported_puzzle.html");
     await htmlDownload.saveAs(htmlPath);
     const standalone = fs.readFileSync(htmlPath, "utf8");
-    if (!standalone.startsWith("<!doctype html>") || !standalone.includes("CommonsCraft Software")) {
+    if (
+      !standalone.startsWith("<!doctype html>") ||
+      !standalone.includes("CommonsCraft Software")
+    ) {
       throw new Error("Standalone offline HTML export missing header or disclosure.");
+    }
+
+    await page.click("#btn-levels");
+    const chapterCount = await page.locator(".chapter-heading").count();
+    const chipCount = await page.locator("[data-pick-level]").count();
+    if (chapterCount < 8 || chipCount < 41) {
+      throw new Error(
+        `Expected >= 8 chapters and >= 41 level chips (40 + Daily), got ${chapterCount}/${chipCount}`
+      );
+    }
+    await page.click('[data-pick-level="lvl-40"]');
+    const finaleTitle = (await page.textContent("#level-heading")) || "";
+    if (!finaleTitle.includes("Grand Signal Loom")) {
+      throw new Error(`Expected Level 40 Grand Signal Loom title, got: ${finaleTitle}`);
     }
 
     await page.click("#btn-levels");

@@ -10,9 +10,9 @@ import { evaluateBoard, shiftChannel } from "../src/features/engine/circuit";
 import { BUILTIN_LEVELS, createDailyLevel } from "../src/features/levels/catalog";
 import { parseCustomLevelJson, serializeLevelToJson } from "../src/features/levels/customCodec";
 
-describe("SignalLoom circuit engine, prism shifters & levels", () => {
-  it("verifies all 30 built-in levels start unsolved and solve cleanly at solutionRotation", () => {
-    expect(BUILTIN_LEVELS).toHaveLength(30);
+describe("SignalLoom circuit engine, prism shifters & 40-puzzle campaign", () => {
+  it("verifies all 40 built-in levels start unsolved, solve cleanly, and have achievable parMoves", () => {
+    expect(BUILTIN_LEVELS).toHaveLength(40);
 
     const problems: string[] = [];
     for (const level of BUILTIN_LEVELS) {
@@ -27,6 +27,19 @@ describe("SignalLoom circuit engine, prism shifters & levels", () => {
         problems.push(
           `${level.id}: lit=${solvedEval.litTargets}/${solvedEval.totalTargets}, clashes=${solvedEval.clashCount}`
         );
+      }
+
+      let minRotations = 0;
+      for (const tile of level.tiles) {
+        if (tile.locked || tile.kind === "empty" || tile.kind === "wall") continue;
+        if (tile.kind === "straight") {
+          minRotations += Math.abs(tile.solutionRotation - tile.rotation) % 2;
+        } else {
+          minRotations += (tile.solutionRotation - tile.rotation + 4) % 4;
+        }
+      }
+      if (level.parMoves < minRotations) {
+        problems.push(`${level.id}: parMoves=${level.parMoves} < minRotations=${minRotations}`);
       }
     }
     expect(problems).toEqual([]);

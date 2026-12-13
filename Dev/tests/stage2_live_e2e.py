@@ -8,9 +8,9 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 DEV_ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,7 +18,9 @@ DEV_ROOT = Path(__file__).resolve().parents[1]
 def main() -> int:
     """Execute Stage 2 live browser QA for SignalLoom."""
     browser_script = DEV_ROOT / "tests" / "e2e" / "browser_qa.mjs"
-    node_proc = subprocess.run(["node", str(browser_script)], cwd=str(DEV_ROOT), check=False)
+    node_proc = subprocess.run(
+        ["node", str(browser_script)], cwd=str(DEV_ROOT), check=False
+    )
     if node_proc.returncode != 0:
         return node_proc.returncode
 

@@ -4,6 +4,17 @@ All notable changes to SignalLoom are documented in this file.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
+### Added
+- **40-Puzzle Complete Campaign Arc (`catalogFinale.ts`):** Added 10 finale puzzles across Chapters 7–8 (*Signal Weaves* & *Master Workbench*, `Levels 31–40`, culminating in *Grand Signal Loom*), verified achievable against `parMoves`.
+- **Chapter-Grouped Level Selector & Campaign Progress (`dialogViews.ts`, `gameUi.ts`):** Grouped level chips under chapter headings with live `X/40` completion and `★ Par` counter.
+
+### Fixed
+- **Symmetric Straight-Tile Blueprint Scrambling (`catalog.ts`):** Applied odd rotation offsets (`+1` / `+3`) to straight wires in campaign blueprints so procedural starts never align 180° pre-solved.
+
+### Changed
+- **Workspace Hygiene (`/clean` -- 2026-12-13)**: created version snapshot SignalLoom-v0.3.0-2026-12-13.7z.
 ## [0.3.0] - 2026-12-10
 
 ### Added

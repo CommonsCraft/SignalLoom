@@ -12,7 +12,8 @@ export const DIALOG_SHELLS_HTML = `
       <h2 id="levels-title">Select Workbench Level</h2>
       <button type="button" id="close-levels" class="btn">Close</button>
     </div>
-    <div id="levels-grid" class="level-grid"></div>
+    <p id="campaign-progress-banner" class="hint-text" style="margin-bottom:0.65rem;"></p>
+    <div id="levels-grid" class="level-groups"></div>
   </dialog>
 
   <dialog id="help-dialog" aria-labelledby="help-title">
@@ -98,14 +99,23 @@ export function renderLevelChips(
   activeLevelId: string,
   progress: PlayerProgress
 ): string {
-  return allLevels
-    .map((lvl) => {
-      const done = progress.completedIds.includes(lvl.id);
-      const best = progress.bestMovesById[lvl.id];
-      const parMet = done && best !== undefined && best <= lvl.parMoves;
-      const current = lvl.id === activeLevelId;
-      const badgeText = parMet ? `★ Par (${best})` : done ? `✓ ${best ?? "Done"}` : "Open";
-      return `<button
+  const byChapter = new Map<string, LevelSpec[]>();
+  for (const lvl of allLevels) {
+    const list = byChapter.get(lvl.chapter) ?? [];
+    list.push(lvl);
+    byChapter.set(lvl.chapter, list);
+  }
+
+  return Array.from(byChapter.entries())
+    .map(([chapter, levels]) => {
+      const chips = levels
+        .map((lvl) => {
+          const done = progress.completedIds.includes(lvl.id);
+          const best = progress.bestMovesById[lvl.id];
+          const parMet = done && best !== undefined && best <= lvl.parMoves;
+          const current = lvl.id === activeLevelId;
+          const badgeText = parMet ? `★ Par (${best})` : done ? `✓ ${best ?? "Done"}` : "Open";
+          return `<button
         type="button"
         class="level-chip${current ? " is-current" : ""}${done ? " is-done" : ""}"
         data-pick-level="${escapeHtml(lvl.id)}"
@@ -113,6 +123,12 @@ export function renderLevelChips(
         <span>${lvl.number === 0 ? "Daily" : `#${lvl.number}`} ${escapeHtml(lvl.title)}</span>
         <span>${escapeHtml(badgeText)}</span>
       </button>`;
+        })
+        .join("\n        ");
+      return `<section class="chapter-group">
+        <h3 class="chapter-heading">${escapeHtml(chapter)}</h3>
+        <div class="level-grid">${chips}</div>
+      </section>`;
     })
-    .join("\n        ");
+    .join("\n");
 }

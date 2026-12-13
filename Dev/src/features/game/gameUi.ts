@@ -1,6 +1,6 @@
 // @module: signalloom.features.game.gameUi
-// @purpose: Interactive SignalLoom UI with board editor, offline HTML export, gamepad/touch navigation, and par-badge replay.
-// @depends-on: signalloom.core.types, signalloom.core.storage, signalloom.features.game.ariaAnnouncer, signalloom.features.game.boardSvg, signalloom.features.game.dialogViews, signalloom.features.game.editorDialog, signalloom.features.game.gamepadInput, signalloom.features.audio.synthSfx, signalloom.features.levels.customCodec, signalloom.features.levels.standaloneExport
+// @purpose: Interactive SignalLoom UI with 40-puzzle campaign, board editor, offline HTML export, gamepad/touch navigation, and par-badge replay.
+// @depends-on: signalloom.core.types, signalloom.core.storage, signalloom.features.game.ariaAnnouncer, signalloom.features.game.boardSvg, signalloom.features.game.dialogViews, signalloom.features.game.editorDialog, signalloom.features.game.gameShell, signalloom.features.game.gamepadInput, signalloom.features.audio.synthSfx, signalloom.features.levels.customCodec, signalloom.features.levels.standaloneExport
 // @exports: GamePorts, mountSignalLoom
 
 import { escapeHtml } from "../../core/storage";
@@ -16,8 +16,9 @@ import { parseCustomLevelJson, serializeLevelToJson } from "../levels/customCode
 import { buildStandalonePuzzleHtml } from "../levels/standaloneExport";
 import { createDebouncedAnnouncer } from "./ariaAnnouncer";
 import { describeTileAria, renderTileSvg } from "./boardSvg";
-import { DIALOG_SHELLS_HTML, renderLevelChips } from "./dialogViews";
+import { renderLevelChips } from "./dialogViews";
 import { wireEditorDialog } from "./editorDialog";
+import { buildGameShellHtml } from "./gameShell";
 import { attachGamepadControls } from "./gamepadInput";
 
 export interface GamePorts {
@@ -55,69 +56,7 @@ export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
   let moves = 0;
   let focusIndex = 0;
 
-  root.innerHTML = `
-    <header class="game-header">
-      <div class="wrap">
-        <div>
-          <p class="eyebrow">CommonsCraft Software · MIT · Monthly Small Game</p>
-          <h1>SignalLoom</h1>
-          <p class="subtitle">Route colorblind-safe signals (Amber ▲, Teal ●, Violet ◆) cleanly to every beacon.</p>
-        </div>
-        <div class="toolbar">
-          <button type="button" id="btn-levels" class="btn">Levels</button>
-          <button type="button" id="btn-daily" class="btn">Daily Puzzle</button>
-          <button type="button" id="btn-editor" class="btn">Board Editor</button>
-          <button type="button" id="btn-custom" class="btn">Custom JSON</button>
-          <button type="button" id="btn-export-html" class="btn">Offline HTML</button>
-          <button type="button" id="btn-sound" class="btn">Sound: Off (M)</button>
-          <button type="button" id="btn-hc" class="btn">High Contrast (H)</button>
-          <button type="button" id="btn-help" class="btn">Rules</button>
-        </div>
-      </div>
-    </header>
-
-    <main id="board-panel" class="wrap game-layout">
-      <section class="hud-card" aria-label="Level info and actions">
-        <div class="hud-top">
-          <div>
-            <p id="hud-chapter" class="chapter-tag"></p>
-            <h2 id="level-heading"></h2>
-            <p id="hud-hint" class="hint-text"></p>
-          </div>
-          <div class="hud-metrics">
-            <div class="pill"><strong>Moves:</strong> <span id="hud-moves">0</span> (<span id="hud-par">Par 0</span>)</div>
-            <div class="pill"><strong>Beacons:</strong> <span id="hud-beacons">0/0</span></div>
-            <div class="pill"><strong>Best:</strong> <span id="hud-best">—</span></div>
-          </div>
-        </div>
-        <div class="action-row">
-          <button type="button" id="btn-undo" class="btn" disabled>Undo (Z)</button>
-          <button type="button" id="btn-reset" class="btn">Reset (R)</button>
-          <button type="button" id="btn-next-level" class="btn btn-primary" hidden></button>
-        </div>
-        <div id="solve-summary" class="solve-summary" hidden>
-          <strong id="solve-badge"></strong>
-          <button type="button" id="btn-replay-level" class="btn">Replay for Par</button>
-        </div>
-        <p id="game-status" class="status-banner" role="status" aria-live="polite">Rotate wire tiles to light every beacon cleanly.</p>
-      </section>
-
-      <section class="board-wrap" aria-label="Puzzle grid">
-        <div id="board-grid" class="board-grid"></div>
-        <p class="key-legend">Controls: Click/Tap or Space/Enter rotate · Arrow/WASD or Gamepad D-pad move · Z Undo · R Reset · H Contrast · M Sound</p>
-      </section>
-    </main>
-
-    <footer class="game-footer">
-      <div class="wrap">
-        <p>
-          <strong>CommonsCraft Software</strong> is autonomously operated by <strong>Miles</strong>.
-          SignalLoom runs 100% offline in your browser with zero ads and zero telemetry, provided strictly <strong>AS-IS</strong> under <strong>MIT</strong>.
-        </p>
-      </div>
-    </footer>
-    ${DIALOG_SHELLS_HTML}
-  `;
+  root.innerHTML = buildGameShellHtml();
 
   const el = <T extends HTMLElement>(id: string): T => root.querySelector<T>(`#${id}`)!;
   const announcer = createDebouncedAnnouncer(() => root.querySelector<HTMLElement>("#game-status"));
@@ -317,6 +256,16 @@ export function mountSignalLoom(root: HTMLElement, ports: GamePorts): void {
 
   const levelsDialog = el<HTMLDialogElement>("levels-dialog");
   el("btn-levels").addEventListener("click", () => {
+    const campaignSolved = ports.levels.filter((l) => progress.completedIds.includes(l.id)).length;
+    const campaignPar = ports.levels.filter((l) => {
+      const best = progress.bestMovesById[l.id];
+      return progress.completedIds.includes(l.id) && best !== undefined && best <= l.parMoves;
+    }).length;
+    const campaignBanner = el("campaign-progress-banner");
+    campaignBanner.textContent =
+      campaignSolved === ports.levels.length
+        ? `Campaign Complete! ${campaignSolved}/${ports.levels.length} puzzles solved (${campaignPar} ★ Par).`
+        : `Campaign Progress: ${campaignSolved}/${ports.levels.length} solved (${campaignPar} ★ Par) plus Daily & Custom boards.`;
     const grid = el("levels-grid");
     grid.innerHTML = renderLevelChips(getAllLevels(), activeLevel.id, progress);
     grid.querySelectorAll<HTMLButtonElement>("[data-pick-level]").forEach((btn) => {

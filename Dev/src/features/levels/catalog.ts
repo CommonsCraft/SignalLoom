@@ -1,10 +1,11 @@
 // @module: signalloom.features.levels.catalog
-// @purpose: Compact ASCII-blueprint level builder (20 handcrafted levels) and deterministic daily puzzle.
-// @depends-on: signalloom.core.types
+// @purpose: Compact ASCII-blueprint level builder (40 handcrafted campaign levels) and deterministic daily puzzle.
+// @depends-on: signalloom.core.types, signalloom.features.levels.catalogExtra, signalloom.features.levels.catalogFinale
 // @exports: BUILTIN_LEVELS, createDailyLevel, getInitialTilesForLevel
 
 import type { ChannelId, Direction, LevelSpec, TileKind, TileState } from "../../core/types";
 import { EXTRA_BLUEPRINTS } from "./catalogExtra";
+import { FINALE_BLUEPRINTS } from "./catalogFinale";
 
 interface BlueprintDef {
   id: string;
@@ -48,7 +49,11 @@ function parseToken(token: string, scrambleSeed: number): TileState {
   };
   const kind = kindMap[kindChar] ?? "empty";
   const locked = kind === "cross";
-  const offset = locked ? 0 : (((scrambleSeed % 3) + 1) as Direction);
+  const offset = locked
+    ? 0
+    : kind === "straight"
+      ? ((scrambleSeed % 2 === 0 ? 1 : 3) as Direction)
+      : (((scrambleSeed % 3) + 1) as Direction);
   const scrambled = ((dir + offset) % 4) as Direction;
 
   return {
@@ -101,7 +106,7 @@ const BLUEPRINTS: readonly BlueprintDef[] = [
     number: 2,
     title: "Corner Turn",
     hint: "Use elbow corners to route the signal down and across.",
-    parMoves: 5,
+    parMoves: 6,
     grid: ["S1A L2 .. ..", ".. I0 .. ..", ".. L0 I1 X3A", ".. .. .. .."]
   },
   {
@@ -119,7 +124,7 @@ const BLUEPRINTS: readonly BlueprintDef[] = [
     number: 4,
     title: "Around the Pillar",
     hint: "Route around the stone spacer block.",
-    parMoves: 7,
+    parMoves: 11,
     grid: ["S2A .. .. ..", "L0 L2 ## ..", ".. L0 I1 L2", ".. .. .. X0A"]
   },
   {
@@ -268,9 +273,11 @@ const BLUEPRINTS: readonly BlueprintDef[] = [
   }
 ];
 
-export const BUILTIN_LEVELS: readonly LevelSpec[] = [...BLUEPRINTS, ...EXTRA_BLUEPRINTS].map(
-  compileBlueprint
-);
+export const BUILTIN_LEVELS: readonly LevelSpec[] = [
+  ...BLUEPRINTS,
+  ...EXTRA_BLUEPRINTS,
+  ...FINALE_BLUEPRINTS
+].map(compileBlueprint);
 
 function hashDateSeed(dateKey: string): number {
   let h = 2166136261;

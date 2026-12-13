@@ -229,6 +229,22 @@ dialog {
   margin-bottom: 1rem;
 }
 
+.level-groups {
+  display: grid;
+  gap: 0.9rem;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+.chapter-heading {
+  margin: 0 0 0.45rem;
+  font-size: 0.86rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
 .level-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));

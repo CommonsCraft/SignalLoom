@@ -38,7 +38,7 @@ export const EXTRA_BLUEPRINTS: readonly ExtraBlueprintDef[] = [
     number: 23,
     title: "Loop Return",
     hint: "Cycle Violet ◆ around the corner back through Amber ▲ into Teal ●.",
-    parMoves: 6,
+    parMoves: 11,
     grid: ["S1V P1 L2 ..", ".. .. P2 ..", ".. .. L0 X3T", ".. .. .. .."]
   },
   {
@@ -56,7 +56,7 @@ export const EXTRA_BLUEPRINTS: readonly ExtraBlueprintDef[] = [
     number: 25,
     title: "Twin Converters",
     hint: "Point both prism arrows cleanly toward their Teal ● targets.",
-    parMoves: 6,
+    parMoves: 7,
     grid: [".. X2T .. ..", ".. P0 .. ..", "S1A T3 P1 X3T", ".. .. .. .."]
   },
   {
@@ -74,7 +74,7 @@ export const EXTRA_BLUEPRINTS: readonly ExtraBlueprintDef[] = [
     number: 27,
     title: "Three-Tone Trunk",
     hint: "One Amber ▲ source feeds Amber, Teal, and Violet targets along one trunk.",
-    parMoves: 8,
+    parMoves: 9,
     grid: [".. X2A .. X2T ..", "S1A T3 P1 T2 ..", ".. .. .. P2 ..", ".. .. .. X0V .."]
   },
   {
